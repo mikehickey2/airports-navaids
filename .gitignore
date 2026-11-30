@@ -22,3 +22,7 @@ renv/sandbox/
 .Rprofile
 # Hermes Agent project skills (mirrors .claude convention)
 .hermes/
+
+# Personal analysis, local only
+scripts/plot_pipeline_history.R
+data/figures/
