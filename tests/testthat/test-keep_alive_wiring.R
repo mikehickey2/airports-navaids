@@ -142,3 +142,31 @@ test_that("a duplicated job is named", {
     fixed = TRUE, class = "rlang_error"
   )
 })
+
+test_that("comment lines do not trip the cron check", {
+  lines <- insert_after(
+    wiring_lines(), cron, "    # cron: was '0 12 * * *' before 2026-12"
+  )
+  expect_invisible(check_keep_alive_wiring(lines))
+})
+
+test_that("comment lines do not trip the timeout check", {
+  lines <- insert_after(
+    wiring_lines(), "    timeout-minutes: 8",
+    "    # timeout-minutes: raised from 5"
+  )
+  expect_invisible(check_keep_alive_wiring(lines))
+})
+
+test_that("a step-level timeout-minutes still fails the timeout check", {
+  lines <- insert_after(
+    wiring_lines(),
+    "      - name: Ping Supabase and assert row count floors",
+    "        timeout-minutes: 2"
+  )
+  expect_error(
+    check_keep_alive_wiring(lines),
+    "ping job timeout must be 8 minutes and notify job timeout must be 3 minutes",
+    fixed = TRUE, class = "rlang_error"
+  )
+})

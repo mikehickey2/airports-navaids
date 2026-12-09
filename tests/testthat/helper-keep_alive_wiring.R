@@ -37,7 +37,7 @@ count_of <- function(block, text) sum(block == text)
 check_trigger <- function(lines) {
   on <- yaml_block(lines, "on:")
   schedule <- yaml_block(on, "  schedule:")
-  crons <- grep("cron:", schedule, value = TRUE)
+  crons <- grep("^ *- cron:", setting_lines(schedule), value = TRUE)
   dispatch <- grep("^  workflow_dispatch:( #.*)?$", on)
   cron_ok <- identical(crons, "    - cron: '17 */4 * * *'")
   if (!cron_ok || length(dispatch) != 1L) {
@@ -95,7 +95,8 @@ check_notify_env <- function(notify) {
 
 check_timeouts <- function(ping, notify) {
   ok <- function(block, text) {
-    count_of(block, text) == 1L && sum(grepl("timeout-minutes", block)) == 1L
+    keys <- grep("^ +timeout-minutes:", setting_lines(block))
+    count_of(block, text) == 1L && length(keys) == 1L
   }
   ping_ok <- ok(ping, "    timeout-minutes: 8")
   if (!ping_ok || !ok(notify, "    timeout-minutes: 3")) {
