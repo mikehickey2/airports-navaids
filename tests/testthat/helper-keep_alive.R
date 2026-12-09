@@ -29,12 +29,9 @@ workflow_step_script <- function(lines, step) {
 }
 
 workflow_job_scalar <- function(lines, job, pattern, field) {
-  start <- which(lines == paste0("  ", job, ":"))
-  rest <- lines[seq_along(lines) >= start[1L]][-1L]
-  boundary <- grep("^  [a-z_-]+:$", rest)
-  job_lines <- rest[seq_len(if (length(boundary)) boundary[1L] - 1L else length(rest))]
+  job_lines <- workflow_job_lines(lines, job)
   value <- grep(pattern, job_lines, value = TRUE)
-  if (length(start) != 1L || length(value) != 1L) {
+  if (length(value) != 1L) {
     rlang::abort(paste0(
       "Expected one valid ", field, " setting in the ", job,
       " job of keep-alive.yml"
