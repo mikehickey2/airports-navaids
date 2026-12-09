@@ -11,6 +11,13 @@ test_that("no open issue creates one", {
   result <- run_keep_alive_notify(c("out=[]", paste0("out=", created_url)))
   expect_equal(result$status, 0L)
   expect_length(result$args, 2L)
+  expect_identical(
+    result$args[[1]],
+    c(
+      "issue", "list", "--state", "open", "--label", "pipeline-failure",
+      "--limit", "1000", "--json", "number,title"
+    )
+  )
   args <- result$args[[2]]
   expect_true(all(c("issue", "create", "--label", "pipeline-failure") %in% args))
   expect_equal(
