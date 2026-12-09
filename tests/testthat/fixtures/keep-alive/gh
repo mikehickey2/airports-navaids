@@ -22,6 +22,7 @@ while IFS= read -r line || [ -n "$line" ]; do
   fi
 done < "$root/gh-responses"
 if [ "$found" -eq 0 ]; then
+  printf 'gh\t99\n' >> "$root/trace"
   printf '%s\n' 'Unexpected extra gh call' >&2
   exit 99
 fi
