@@ -56,8 +56,16 @@ test_that("workflow extraction identifies missing or duplicate limits", {
   original <- readLines(file.path(
     project_root(), ".github/workflows/keep-alive.yml"
   ))
-  for (field in c("MIN_AIRPORTS", "MIN_NAVAIDS", "timeout-minutes")) {
-    index <- grep(paste0("^ +", field, ": "), original)
+  cases <- list(
+    list(job = "ping", field = "MIN_AIRPORTS"),
+    list(job = "ping", field = "MIN_NAVAIDS"),
+    list(job = "ping", field = "timeout-minutes"),
+    list(job = "notify", field = "timeout-minutes")
+  )
+  for (case in cases) {
+    job_start <- which(original == paste0("  ", case$job, ":"))
+    in_job <- grep(paste0("^ +", case$field, ": "), original)
+    index <- in_job[in_job > job_start][1L]
     variants <- list(
       original[-index], append(original, original[index], after = index)
     )
@@ -67,10 +75,10 @@ test_that("workflow extraction identifies missing or duplicate limits", {
         .env = environment(keep_alive_workflow)
       )
       expect_error(
-        keep_alive_workflow(),
+        if (case$job == "ping") keep_alive_workflow() else run_keep_alive_notify("out=[]"),
         paste0(
-          "Expected one valid ", field,
-          " setting in the ping job of keep-alive.yml"
+          "Expected one valid ", case$field,
+          " setting in the ", case$job, " job of keep-alive.yml"
         ),
         fixed = TRUE, class = "rlang_error"
       )

@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Fixed-clock date stand-in: only the two formats the notify shell uses.
+set -eu
+args=()
+for arg in "$@"; do
+  if [ "$arg" != '-u' ]; then
+    args+=("$arg")
+  fi
+done
+case "${args[*]-}" in
+  '+%Y-%m-%d') printf '%s\n' '2026-12-08' ;;
+  '+%Y-%m-%dT%H:%M:%SZ') printf '%s\n' '2026-12-08T12:00:00Z' ;;
+  *)
+    printf 'Unexpected date arguments: %s\n' "$*" >&2
+    exit 2
+    ;;
+esac

@@ -165,3 +165,87 @@ jobs:
           check_table navaids "${NAVAIDS_URL}" "${MIN_NAVAIDS}"
 
           echo "Supabase is active. airports rows: ${AIRPORTS_COUNT}, navaids rows: ${COUNT}"
+
+  # A separate job because a ping timeout cancels the remaining steps of the
+  # ping job, so a final step there could never report that failure. One open
+  # issue collects every failed run. Close it manually after a successful
+  # scheduled keep-alive run; nothing here closes it.
+  notify:
+    needs: ping
+    if: ${{ always() && needs.ping.result != 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      PROBE_RESULT: ${{ needs.ping.result }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      ISSUE_LOOKUP_LIMIT: '1000'
+    steps:
+      - name: Open or update the keep-alive failure issue
+        run: |
+          set -uo pipefail
+
+          # At most two gh calls, each capped at 30s, inside the 3 minute limit.
+          if listing=$(timeout 30 gh issue list --state open \
+            --label pipeline-failure --limit "${ISSUE_LOOKUP_LIMIT}" \
+            --json number,title); then
+            :
+          else
+            rc=$?
+            echo "::error::Issue lookup failed (exit ${rc}); not creating an issue"
+            exit 1
+          fi
+
+          if ! printf '%s' "${listing}" | jq -e 'type == "array"' > /dev/null; then
+            echo "::error::Issue lookup returned invalid JSON; not creating an issue"
+            exit 1
+          fi
+
+          found=$(printf '%s' "${listing}" | jq 'length')
+          if [ "${found}" -ge "${ISSUE_LOOKUP_LIMIT}" ]; then
+            echo "::error::Issue lookup returned ${found} issues (limit ${ISSUE_LOOKUP_LIMIT}); result may be incomplete, not creating an issue"
+            exit 1
+          fi
+
+          now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          existing=$(printf '%s' "${listing}" | jq -r '
+            [.[] | select(.title | startswith("Keep-alive FAILED")) | .number]
+            | min // empty')
+
+          if [ -n "${existing}" ]; then
+            body="The keep-alive probe did not succeed again.
+
+          Run: ${RUN_URL}
+          Probe result: ${PROBE_RESULT}
+          Time (UTC): ${now}"
+            if timeout 30 gh issue comment "${existing}" --body "${body}"; then
+              exit 0
+            else
+              rc=$?
+              echo "::error::Could not comment on issue #${existing} (exit ${rc})"
+              exit 1
+            fi
+          fi
+
+          today=$(date -u +%Y-%m-%d)
+          body="The keep-alive probe did not succeed.
+
+          Run: ${RUN_URL}
+          Probe result: ${PROBE_RESULT}
+          Time (UTC): ${now}
+
+          Check the project status in the Supabase dashboard or with the
+          Supabase status call, and resume the project if it is paused.
+
+          Close this issue manually after a successful scheduled keep-alive run."
+          if timeout 30 gh issue create --title "Keep-alive FAILED: ${today}" \
+            --label pipeline-failure --body "${body}"; then
+            exit 0
+          else
+            rc=$?
+            echo "::error::Could not create the keep-alive failure issue (exit ${rc})"
+            exit 1
+          fi
