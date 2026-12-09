@@ -2,22 +2,27 @@ name: Keep Supabase Active
 
 on:
   schedule:
-    # 12:00 UTC, two hours ahead of daily-pipeline.yml's 14:00 UTC slot.
-    # GitHub can delay scheduled runs by hours; neither this ordering nor a
-    # maximum delay is guaranteed. The low-count recheck below mitigates a
-    # delete-then-insert overlap, but cannot guarantee that it has finished.
-    - cron: '0 12 * * *'
+    # Six runs a day, every four hours. Best effort only: GitHub may delay or
+    # drop scheduled runs. A run can land in daily-pipeline.yml's
+    # delete-then-insert window; the low-count recheck below covers that.
+    - cron: '17 */4 * * *'
   workflow_dispatch: # Allow manual trigger
 
-# This job only reads a public REST endpoint. It never checks out the repository
-# and never writes anything, so it needs no token scope beyond the default read.
-permissions:
-  contents: read
+# A running keep-alive is never cancelled. GitHub cancels an older pending run
+# when a newer one queues, and the newer run does the same work.
+concurrency:
+  group: keep-alive
+  cancel-in-progress: false
 
 jobs:
   ping:
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 8
+    # This job only reads a public REST endpoint. It never checks out the
+    # repository and never writes anything, so it needs no token scope beyond
+    # the default read.
+    permissions:
+      contents: read
     env:
       # PUBLISHABLE key, deliberately, not the secret key. This check needs only
       # SELECT on airports, which RLS grants to anon. Verified 2026-07-30: this
@@ -26,14 +31,16 @@ jobs:
       # rotation problem, and the write-capable key would hide it rather than fix
       # it.
       SUPABASE_KEY: ${{ secrets.SUPABASE_PUBLIC_KEY }}
-      TABLE_URL: 'https://bjmjxipflycjnrwdujxp.supabase.co/rest/v1/airports'
-      # A floor, not an exact count. Observed cycle counts: 19410, 19408, 19436.
-      # Catches an empty or badly partial table without tripping on normal
-      # cycle-to-cycle variation. A status code alone cannot: an empty table
-      # answers a ranged request successfully.
+      AIRPORTS_URL: 'https://bjmjxipflycjnrwdujxp.supabase.co/rest/v1/airports'
+      NAVAIDS_URL: 'https://bjmjxipflycjnrwdujxp.supabase.co/rest/v1/navaids'
+      # Floors, not exact counts. Observed airports cycle counts: 19410, 19408,
+      # 19436; navaids: 1607. Catches an empty or badly partial table without
+      # tripping on normal cycle-to-cycle variation. A status code alone cannot:
+      # an empty table answers a ranged request successfully.
       MIN_AIRPORTS: '19000'
+      MIN_NAVAIDS: '1500'
     steps:
-      - name: Ping Supabase and assert a row count floor
+      - name: Ping Supabase and assert row count floors
         run: |
           set -uo pipefail
 
@@ -59,17 +66,19 @@ jobs:
           # transport errors and must still fail without a transport retry.
           # This deliberately includes HTTP 5xx: a server response is not a
           # curl transport failure, and must remain visible as a failed check.
-          # Worst case: four requests at 20s plus three 60s waits = 260s,
-          # leaving 40s for setup/overhead within the five-minute job limit.
+          # Worst case: six requests at 20s plus four 60s waits = 360s,
+          # leaving 120s for setup/overhead within the eight-minute job limit.
           probe() {
-            local attempt=1 rc
+            local url="$1" attempt=1 rc
+            STATUS=""
+            COUNT=""
             while :; do
               echo "Supabase request attempt ${attempt}"
               # Safety net only: a successful curl -D already replaces headers.
               : > "$HEADERS"
               if curl --no-progress-meter -D "$HEADERS" -o /dev/null \
                 --connect-timeout 10 --max-time 20 \
-                "${TABLE_URL}?select=id" \
+                "${url}?select=id" \
                 -H "apikey: ${KEY}" \
                 -H "Prefer: count=exact" \
                 -H "Range: 0-0"; then
@@ -127,25 +136,32 @@ jobs:
             fi
           }
 
-          probe
-          echo "status=${STATUS:-none} airports=${COUNT:-none}"
-          http_or_fail
-          numeric_or_fail
-
-          if [ "${COUNT}" -lt "${MIN_AIRPORTS}" ]; then
-            echo "airports=${COUNT} is below the floor ${MIN_AIRPORTS}."
-            echo "This can be daily-pipeline.yml's delete-then-insert window."
-            echo "Retrying once in 60s to tell that apart from a real outage."
-            sleep 60
-            probe
-            echo "retry status=${STATUS:-none} airports=${COUNT:-none}"
+          check_table() {
+            local name="$1" url="$2" floor="$3"
+            probe "$url"
+            echo "status=${STATUS:-none} ${name}=${COUNT:-none}"
             http_or_fail
             numeric_or_fail
-            if [ "${COUNT}" -lt "${MIN_AIRPORTS}" ]; then
-              dump_headers
-              echo "::error::airports=${COUNT} still below floor ${MIN_AIRPORTS} after retry"
-              exit 1
-            fi
-          fi
 
-          echo "Supabase is active. airports rows: ${COUNT}"
+            if [ "${COUNT}" -lt "${floor}" ]; then
+              echo "${name}=${COUNT} is below the floor ${floor}."
+              echo "This can be daily-pipeline.yml's delete-then-insert window."
+              echo "Retrying once in 60s to tell that apart from a real outage."
+              sleep 60
+              probe "$url"
+              echo "retry status=${STATUS:-none} ${name}=${COUNT:-none}"
+              http_or_fail
+              numeric_or_fail
+              if [ "${COUNT}" -lt "${floor}" ]; then
+                dump_headers
+                echo "::error::${name}=${COUNT} still below floor ${floor} after retry"
+                exit 1
+              fi
+            fi
+          }
+
+          check_table airports "${AIRPORTS_URL}" "${MIN_AIRPORTS}"
+          AIRPORTS_COUNT="${COUNT}"
+          check_table navaids "${NAVAIDS_URL}" "${MIN_NAVAIDS}"
+
+          echo "Supabase is active. airports rows: ${AIRPORTS_COUNT}, navaids rows: ${COUNT}"

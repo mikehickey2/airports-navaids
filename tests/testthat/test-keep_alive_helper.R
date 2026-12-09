@@ -1,7 +1,7 @@
 # Diagnostics should identify the workflow layout or fixture that needs repair.
 
-ping_step <- "      - name: Ping Supabase and assert a row count floor"
-ping_message <- "'Ping Supabase and assert a row count floor' in keep-alive.yml"
+ping_step <- "      - name: Ping Supabase and assert row count floors"
+ping_message <- "'Ping Supabase and assert row count floors' in keep-alive.yml"
 
 expect_workflow_error <- function(lines, message) {
   rlang::local_bindings(
@@ -56,9 +56,11 @@ test_that("workflow extraction identifies missing or duplicate limits", {
   original <- readLines(file.path(
     project_root(), ".github/workflows/keep-alive.yml"
   ))
-  for (field in c("MIN_AIRPORTS", "timeout-minutes")) {
-    index <- grep(paste0(field, ":"), original)
-    variants <- list(original[-index], append(original, original[index], 1))
+  for (field in c("MIN_AIRPORTS", "MIN_NAVAIDS", "timeout-minutes")) {
+    index <- grep(paste0("^ +", field, ": "), original)
+    variants <- list(
+      original[-index], append(original, original[index], after = index)
+    )
     for (lines in variants) {
       rlang::local_bindings(
         readLines = function(...) lines,
@@ -66,11 +68,26 @@ test_that("workflow extraction identifies missing or duplicate limits", {
       )
       expect_error(
         keep_alive_workflow(),
-        paste0("Expected one valid ", field, " setting in keep-alive.yml"),
+        paste0(
+          "Expected one valid ", field,
+          " setting in the ping job of keep-alive.yml"
+        ),
         fixed = TRUE, class = "rlang_error"
       )
     }
   }
+})
+
+test_that("a setting outside the ping job is ignored", {
+  original <- readLines(file.path(
+    project_root(), ".github/workflows/keep-alive.yml"
+  ))
+  lines <- c(original, "  other:", "    timeout-minutes: 99")
+  rlang::local_bindings(
+    readLines = function(...) lines,
+    .env = environment(keep_alive_workflow)
+  )
+  expect_equal(keep_alive_workflow()$timeout, 480)
 })
 
 test_that("fixture setup explains a failed copy", {
@@ -79,7 +96,7 @@ test_that("fixture setup explains a failed copy", {
     .env = environment(run_keep_alive)
   )
   expect_error(
-    run_keep_alive("status=206 count=19411"),
+    run_keep_alive(c("status=206 count=19411", "status=206 count=1607")),
     "Could not copy the keep-alive curl/sleep fixtures; check fixture paths",
     fixed = TRUE, class = "rlang_error"
   )

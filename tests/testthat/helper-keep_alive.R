@@ -47,23 +47,21 @@ keep_alive_workflow <- function() {
   path <- file.path(project_root(), ".github/workflows/keep-alive.yml")
   lines <- readLines(path)
   script <- workflow_step_script(
-    lines, "Ping Supabase and assert a row count floor"
+    lines, "Ping Supabase and assert row count floors"
   )
   scalar <- function(pattern, field) {
-    value <- grep(pattern, lines, value = TRUE)
-    if (length(value) != 1L) {
-      rlang::abort(paste0(
-        "Expected one valid ", field, " setting in keep-alive.yml"
-      ))
-    }
-    sub(pattern, "\\1", value)
+    workflow_job_scalar(lines, "ping", pattern, field)
   }
   list(
     script = script,
-    floor = scalar("^      MIN_AIRPORTS: '([0-9]+)'$", "MIN_AIRPORTS"),
+    floors = c(
+      airports = scalar("^      MIN_AIRPORTS: '([0-9]+)'$", "MIN_AIRPORTS"),
+      navaids = scalar("^      MIN_NAVAIDS: '([0-9]+)'$", "MIN_NAVAIDS")
+    ),
     timeout = as.numeric(scalar(
       "^    timeout-minutes: ([0-9]+)$", "timeout-minutes"
-    )) * 60
+    )) * 60,
+    lines = lines
   )
 }
 
@@ -88,8 +86,10 @@ run_keep_alive <- function(responses, key = "test-key") {
       PATH = paste(root, Sys.getenv("PATH"), sep = .Platform$path.sep),
       HOME = root, TMPDIR = root, RUNNER_TEMP = root, SCENARIO_DIR = root,
       SUPABASE_KEY = key,
-      TABLE_URL = "https://supabase.invalid/rest/v1/airports",
-      MIN_AIRPORTS = workflow$floor
+      AIRPORTS_URL = "https://supabase.invalid/rest/v1/airports",
+      NAVAIDS_URL = "https://supabase.invalid/rest/v1/navaids",
+      MIN_AIRPORTS = workflow$floors[["airports"]],
+      MIN_NAVAIDS = workflow$floors[["navaids"]]
     ),
     error_on_status = FALSE, timeout = 10
   )
