@@ -120,7 +120,7 @@ test_that("every gh call targets GH_REPO within the time budget", {
   expect_lte(sum(result$durations), result$budget - 60)
 })
 
-test_that("timed-out probe is reported", {
+test_that("a cancelled probe result is written into the issue body", {
   result <- run_keep_alive_notify(
     c("out=[]", paste0("out=", created_url)),
     probe_result = "cancelled"
