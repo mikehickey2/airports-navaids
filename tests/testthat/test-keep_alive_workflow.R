@@ -180,3 +180,11 @@ test_that("requests preserve headers without logging the key", {
     expect_false(any(c("-k", "--insecure", "-s", "--silent") %in% args))
   }
 })
+
+test_that("an unexpected extra curl request is counted and fails", {
+  result <- run_keep_alive("status=206 count=19411")
+  expect_false(result$status == 0L)
+  expect_identical(result$events, c("curl", "curl"))
+  expect_length(result$args, 2L)
+  expect_match(result$stderr, "Unexpected extra curl request", fixed = TRUE)
+})
