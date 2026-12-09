@@ -14,7 +14,8 @@ yaml_block <- function(lines, header) {
     ))
   }
   rest <- lines[seq_along(lines) > start]
-  ends <- which(nzchar(trimws(rest)) & indent_of(rest) <= indent)
+  keys <- nzchar(trimws(rest)) & !grepl("^ *#", rest)
+  ends <- which(keys & indent_of(rest) <= indent)
   rest[seq_len(if (length(ends)) ends[1L] - 1L else length(rest))]
 }
 

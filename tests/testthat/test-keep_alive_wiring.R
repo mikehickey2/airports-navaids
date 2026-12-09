@@ -94,6 +94,13 @@ test_that("each wiring mutation fails with its message", {
     ),
     list(insert_after(lines, "      contents: read", "      issues: write"), "ping_perm"),
     list(
+      insert_after(
+        lines, "      contents: read",
+        c("    # also file issues", "      issues: write")
+      ),
+      "ping_perm"
+    ),
+    list(
       replace_line(lines, "      issues: write", "      issues: read"),
       "notify_perm"
     ),
