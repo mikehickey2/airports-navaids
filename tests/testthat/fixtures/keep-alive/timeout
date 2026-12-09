@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Record the requested limit, then run the command at once. A real timeout
+# kill is not simulated; exit=124 from the gh fixture stands in for it.
+set -eu
+printf 'timeout\t%s\n' "$1" >> "$SCENARIO_DIR/trace"
+shift
+exec "$@"

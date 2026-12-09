@@ -19,6 +19,7 @@ while IFS= read -r line; do
   fi
 done < "$root/responses"
 if [ -z "$response" ]; then
+  printf 'curl\t99\n' >> "$root/trace"
   printf '%s\n' 'Unexpected extra curl request' >&2
   exit 99
 fi

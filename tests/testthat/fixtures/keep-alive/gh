@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Offline gh stand-in: responses are exit=N or out=<text>, one line per call.
+set -eu
+root="$SCENARIO_DIR"
+index=0
+if [ -f "$root/gh-calls" ]; then
+  read -r index < "$root/gh-calls"
+fi
+index=$((index + 1))
+printf '%s\n' "$index" > "$root/gh-calls"
+printf '%s\n' "$@" > "$root/gh-args-$index"
+printf '%s\n' "${GH_REPO-<unset>}" > "$root/gh-repo-$index"
+response=""
+found=0
+line_number=0
+while IFS= read -r line || [ -n "$line" ]; do
+  line_number=$((line_number + 1))
+  if [ "$line_number" -eq "$index" ]; then
+    response="$line"
+    found=1
+    break
+  fi
+done < "$root/gh-responses"
+if [ "$found" -eq 0 ]; then
+  printf 'gh\t99\n' >> "$root/trace"
+  printf '%s\n' 'Unexpected extra gh call' >&2
+  exit 99
+fi
+code=0
+case "$response" in
+  exit=*) code=${response#exit=} ;;
+esac
+printf 'gh\t%s\n' "$code" >> "$root/trace"
+if [ "$code" -ne 0 ]; then
+  printf '%s\n' 'gh: simulated failure' >&2
+  exit "$code"
+fi
+printf '%s\n' "${response#out=}"

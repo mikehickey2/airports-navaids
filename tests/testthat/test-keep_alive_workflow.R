@@ -1,12 +1,13 @@
 # Keep the workflow shell under test; curl and sleep are offline Bash fixtures.
 
 test_that("TLS failure recovers after the configured delay", {
-  result <- run_keep_alive(c("exit=35", "status=206 count=19411"))
+  result <- run_keep_alive(c("exit=35", "status=206 count=19411", "status=206 count=1607"))
   expect_equal(result$status, 0L, info = paste(result$stdout, result$stderr))
-  expect_identical(result$events, c("curl", "sleep", "curl"))
+  expect_identical(result$events, c("curl", "sleep", "curl", "curl"))
   expect_equal(result$waits, 60)
   expect_match(
-    result$stdout, "Supabase is active. airports rows: 19411",
+    result$stdout,
+    "Supabase is active. airports rows: 19411, navaids rows: 1607",
     fixed = TRUE
   )
   expect_match(result$stderr, "curl: (35)", fixed = TRUE)
@@ -14,7 +15,8 @@ test_that("TLS failure recovers after the configured delay", {
 
 test_that("requests and waits fit within the job timeout", {
   result <- run_keep_alive(c(
-    "exit=35", "status=206 count=0", "exit=28", "status=206 count=19411"
+    "exit=35", "status=206 count=0", "exit=28", "status=206 count=19411",
+    "status=206 count=0", "status=206 count=1607"
   ))
   expect_equal(result$status, 0L, info = paste(result$stdout, result$stderr))
   seconds <- sum(result$waits)
@@ -25,9 +27,9 @@ test_that("requests and waits fit within the job timeout", {
     expect_lte(connect, maximum)
     seconds <- seconds + maximum
   }
-  expect_length(result$args, 4L)
-  expect_length(result$waits, 3L)
-  expect_lte(seconds, keep_alive_workflow()$timeout - 30)
+  expect_length(result$args, 6L)
+  expect_length(result$waits, 4L)
+  expect_lte(seconds, keep_alive_workflow()$timeout - 60)
 })
 
 test_that("HTTP error on the low-count recheck still fails", {
@@ -39,9 +41,15 @@ test_that("HTTP error on the low-count recheck still fails", {
 
 test_that("healthy responses do not retry", {
   for (status in c(200, 206)) {
-    result <- run_keep_alive(paste0("status=", status, " count=19000"))
+    result <- run_keep_alive(c(
+      paste0("status=", status, " count=19000"),
+      paste0("status=", status, " count=1607")
+    ))
     expect_equal(result$status, 0L, info = paste("HTTP", status, result$stderr))
-    expect_identical(result$events, "curl", info = paste("HTTP", status))
+    expect_identical(
+      result$events, c("curl", "curl"),
+      info = paste("HTTP", status)
+    )
   }
 })
 
@@ -56,13 +64,15 @@ test_that("persistent transport failure exhausts the budget", {
 
 test_that("every allowlisted transport error can recover", {
   for (code in c(5, 6, 7, 16, 18, 28, 35, 52, 55, 56, 92)) {
-    result <- run_keep_alive(c(paste0("exit=", code), "status=206 count=19411"))
+    result <- run_keep_alive(c(
+      paste0("exit=", code), "status=206 count=19411", "status=206 count=1607"
+    ))
     expect_equal(
       result$status, 0L,
       info = paste("curl exit", code, result$stderr)
     )
     expect_identical(
-      result$events, c("curl", "sleep", "curl"),
+      result$events, c("curl", "sleep", "curl", "curl"),
       info = paste("curl exit", code)
     )
     expect_match(
@@ -107,10 +117,10 @@ test_that("invalid counts fail without retry", {
 
 test_that("the low-count recheck can recover", {
   result <- run_keep_alive(c(
-    "status=206 count=18999", "status=206 count=19411"
+    "status=206 count=18999", "status=206 count=19411", "status=206 count=1607"
   ))
   expect_equal(result$status, 0L, info = paste(result$stdout, result$stderr))
-  expect_identical(result$events, c("curl", "sleep", "curl"))
+  expect_identical(result$events, c("curl", "sleep", "curl", "curl"))
   expect_equal(result$waits, 60)
 })
 
@@ -150,17 +160,31 @@ test_that("an empty key fails before any network request", {
 
 test_that("requests preserve headers without logging the key", {
   result <- run_keep_alive(
-    c("exit=35", "status=206 count=19411"),
+    c("exit=35", "status=206 count=19411", "status=206 count=1607"),
     key = " test-key\n\t"
   )
   expect_equal(result$status, 0L, info = paste(result$stdout, result$stderr))
   expect_no_match(paste(result$stdout, result$stderr), "test-key", fixed = TRUE)
+  base <- "https://supabase.invalid/rest/v1/"
+  urls <- vapply(result$args, function(args) {
+    args[startsWith(args, "https://")]
+  }, character(1))
+  expect_identical(urls, paste0(
+    base, c("airports", "airports", "navaids"), "?select=id"
+  ))
   for (args in result$args) {
     expect_true("apikey: test-key" %in% args)
     expect_true("Prefer: count=exact" %in% args)
     expect_true("Range: 0-0" %in% args)
-    expect_true("https://supabase.invalid/rest/v1/airports?select=id" %in% args)
     expect_true("--no-progress-meter" %in% args)
     expect_false(any(c("-k", "--insecure", "-s", "--silent") %in% args))
   }
+})
+
+test_that("an unexpected extra curl request is counted and fails", {
+  result <- run_keep_alive("status=206 count=19411")
+  expect_false(result$status == 0L)
+  expect_identical(result$events, c("curl", "curl"))
+  expect_length(result$args, 2L)
+  expect_match(result$stderr, "Unexpected extra curl request", fixed = TRUE)
 })
