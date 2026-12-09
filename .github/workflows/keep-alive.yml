@@ -25,8 +25,9 @@ jobs:
       contents: read
     env:
       # PUBLISHABLE key, deliberately, not the secret key. This check needs only
-      # SELECT on airports, which RLS grants to anon. Verified 2026-07-30: this
-      # exact request returns 206 with the publishable key. Do NOT switch this to
+      # SELECT on airports and navaids, which RLS grants to anon. Verified
+      # 2026-12-08: the same count request returned 206 with the publishable
+      # key on both tables. Do NOT switch this to
       # SUPABASE_API_KEY if it starts failing; a 401 here means an RLS or key
       # rotation problem, and the write-capable key would hide it rather than fix
       # it.
