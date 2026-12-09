@@ -209,6 +209,10 @@ airports-navaids/
 |   |-- create_tables.sql          # PostgreSQL schema
 |-- tests/testthat/                # testthat test files
 |   |-- test-keep_alive_workflow.R # Offline tests of the workflow shell
+|   |-- test-keep_alive_navaids.R  # Offline tests of the navaids probe
+|   |-- test-keep_alive_notify.R   # Offline tests of the failure issue step
+|   |-- test-keep_alive_wiring.R   # Line-based checks of workflow wiring
+|   |-- fixtures/keep-alive/       # curl, sleep, gh, timeout, date stand-ins
 |-- data/
 |   |-- raw/                       # Downloaded FAA CSV files (dated dirs)
 |   |-- clean/                     # Processed outputs (airports.csv, navaids.csv)
