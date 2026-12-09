@@ -74,7 +74,7 @@ test_that("lookup failure never creates", {
 })
 
 test_that("invalid lookup output never creates", {
-  for (response in c("out=not json", 'out={"number":1}')) {
+  for (response in c("out=not json", 'out={"number":1}', "out=[] []")) {
     result <- run_keep_alive_notify(response)
     expect_false(result$status == 0L)
     expect_length(result$args, 1L)

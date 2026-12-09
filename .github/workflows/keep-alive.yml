@@ -200,7 +200,8 @@ jobs:
             exit 1
           fi
 
-          if ! printf '%s' "${listing}" | jq -e 'type == "array"' > /dev/null; then
+          if ! printf '%s' "${listing}" |
+            jq -se 'length == 1 and (.[0] | type == "array")' > /dev/null; then
             echo "::error::Issue lookup returned invalid JSON; not creating an issue"
             exit 1
           fi
