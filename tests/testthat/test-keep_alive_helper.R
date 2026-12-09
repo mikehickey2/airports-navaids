@@ -1,28 +1,54 @@
 # Diagnostics should identify the workflow layout or fixture that needs repair.
 
-test_that("workflow extraction explains missing or empty run blocks", {
-  for (lines in list(character(), "        run: |", rep("        run: |", 2))) {
-    rlang::local_bindings(
-      readLines = function(...) lines,
-      .env = environment(keep_alive_workflow)
-    )
-    expect_error(
-      keep_alive_workflow(),
-      "Expected one nonempty 'run: |' block in keep-alive.yml",
-      fixed = TRUE, class = "rlang_error"
+ping_step <- "      - name: Ping Supabase and assert a row count floor"
+ping_message <- "'Ping Supabase and assert a row count floor' in keep-alive.yml"
+
+expect_workflow_error <- function(lines, message) {
+  rlang::local_bindings(
+    readLines = function(...) lines,
+    .env = environment(keep_alive_workflow)
+  )
+  expect_error(
+    keep_alive_workflow(), message,
+    fixed = TRUE, class = "rlang_error"
+  )
+}
+
+test_that("workflow extraction explains a missing or duplicate step", {
+  for (lines in list(character(), rep(ping_step, 2))) {
+    expect_workflow_error(
+      lines, paste0("Expected one step named ", ping_message)
     )
   }
 })
 
-test_that("workflow extraction explains unsupported indentation", {
-  rlang::local_bindings(
-    readLines = function(...) c("        run: |", "  echo changed"),
-    .env = environment(keep_alive_workflow)
+test_that("workflow extraction explains an empty run block", {
+  expect_workflow_error(
+    c(ping_step, "        run: |"),
+    paste0("Expected one nonempty 'run: |' block for step ", ping_message)
   )
-  expect_error(
-    keep_alive_workflow(),
-    "Expected ten-space indentation after 'run: |' in keep-alive.yml",
-    fixed = TRUE, class = "rlang_error"
+})
+
+test_that("extraction never borrows a later step's run block", {
+  later_step <- c(
+    "      - name: Other step", "        run: |", "          echo other"
+  )
+  later_job <- c("  other:", "    steps:", later_step)
+  head <- c(ping_step, "        env:", "          A: b")
+  message <- paste0(
+    "Expected one nonempty 'run: |' block for step ", ping_message
+  )
+  expect_workflow_error(c(head, later_step), message)
+  expect_workflow_error(c(head, later_job), message)
+})
+
+test_that("extraction rejects two run blocks in one step", {
+  expect_workflow_error(
+    c(
+      ping_step, "        run: |", "          echo one",
+      "        run: |", "          echo two"
+    ),
+    paste0("Expected one nonempty 'run: |' block for step ", ping_message)
   )
 })
 

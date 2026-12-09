@@ -1,18 +1,54 @@
 # Offline harness that executes the actual keep-alive workflow shell.
 
+workflow_step_script <- function(lines, step) {
+  header <- paste0("      - name: ", step)
+  start <- which(lines == header)
+  if (length(start) != 1L) {
+    rlang::abort(paste0("Expected one step named '", step, "' in keep-alive.yml"))
+  }
+  rest <- lines[seq_along(lines) > start]
+  boundary <- grep("^      - |^  [A-Za-z0-9_-]+:|^[A-Za-z]", rest)
+  section <- rest[seq_len(if (length(boundary)) boundary[1L] - 1L else length(rest))]
+  run <- which(section == "        run: |")
+  body <- character()
+  if (length(run) == 1L) {
+    after <- section[seq_along(section) > run]
+    indented <- !nzchar(after) | startsWith(after, "          ")
+    body <- after[seq_len(if (all(indented)) length(after) else which(!indented)[1L] - 1L)]
+    while (length(body) && !nzchar(body[length(body)])) {
+      body <- body[-length(body)]
+    }
+  }
+  if (length(body) == 0L) {
+    rlang::abort(paste0(
+      "Expected one nonempty 'run: |' block for step '", step,
+      "' in keep-alive.yml"
+    ))
+  }
+  sub("^          ", "", body)
+}
+
+workflow_job_scalar <- function(lines, job, pattern, field) {
+  start <- which(lines == paste0("  ", job, ":"))
+  rest <- lines[seq_along(lines) >= start[1L]][-1L]
+  boundary <- grep("^  [a-z_-]+:$", rest)
+  job_lines <- rest[seq_len(if (length(boundary)) boundary[1L] - 1L else length(rest))]
+  value <- grep(pattern, job_lines, value = TRUE)
+  if (length(start) != 1L || length(value) != 1L) {
+    rlang::abort(paste0(
+      "Expected one valid ", field, " setting in the ", job,
+      " job of keep-alive.yml"
+    ))
+  }
+  sub(pattern, "\\1", value)
+}
+
 keep_alive_workflow <- function() {
   path <- file.path(project_root(), ".github/workflows/keep-alive.yml")
   lines <- readLines(path)
-  block <- grep("^        run: \\|$", lines)
-  if (length(block) != 1L || block >= length(lines)) {
-    rlang::abort("Expected one nonempty 'run: |' block in keep-alive.yml")
-  }
-  body <- lines[seq.int(block + 1L, length(lines))]
-  if (!all(!nzchar(body) | startsWith(body, "          "))) {
-    rlang::abort(
-      "Expected ten-space indentation after 'run: |' in keep-alive.yml"
-    )
-  }
+  script <- workflow_step_script(
+    lines, "Ping Supabase and assert a row count floor"
+  )
   scalar <- function(pattern, field) {
     value <- grep(pattern, lines, value = TRUE)
     if (length(value) != 1L) {
@@ -23,7 +59,7 @@ keep_alive_workflow <- function() {
     sub(pattern, "\\1", value)
   }
   list(
-    script = sub("^          ", "", body),
+    script = script,
     floor = scalar("^      MIN_AIRPORTS: '([0-9]+)'$", "MIN_AIRPORTS"),
     timeout = as.numeric(scalar(
       "^    timeout-minutes: ([0-9]+)$", "timeout-minutes"
